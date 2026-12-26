@@ -10,7 +10,10 @@ def rules_text(config: SergeantMajorConfig) -> str:
         kitty = "The dealer names trumps, then discards four cards face down, then takes the four kitty cards."
     else:
         kitty = "The dealer names trumps, then takes the four kitty cards, then discards four cards face down."
-    aces = "Aces are high." if config.ace_high else "Aces are low (kings are high)."
+    if config.ace_high:
+        aces = "Ranks from highest to lowest: A K Q J 10 9 8 7 6 5 4 3 2 (aces are high)."
+    else:
+        aces = "Ranks from highest to lowest: K Q J 10 9 8 7 6 5 4 3 2 A (aces are low)."
     if config.end == "fixed_hands":
         ending = f"The game lasts {config.hands} hands; the highest total score wins."
     else:
@@ -36,9 +39,15 @@ higher card of that suit taken from the kitty is shown privately to the player w
 
 Play: the player to the dealer's left leads to the first trick. You must follow suit if you can; otherwise you may
 play any card (trumping is optional). The highest trump wins the trick; if no trump was played, the highest card of
-the suit led wins. The winner of each trick leads to the next.
+the suit led wins. Cards of any other suit never win. The winner of each trick leads to the next.
 
-Scoring: after each hand, each player scores +1 per trick over their target and -1 per trick short.
+Example: trumps are hearts. Seat 1 leads 9S and seat 2 plays KS. You hold no spades and play 2H: your 2H wins,
+because any trump beats every card of another suit. Had you played QD instead, KS would win, since diamonds were
+neither led nor trumps. Had you held a spade, you would have had to play one.
+
+Scoring: after each hand, each player scores +1 per trick over their target and -1 per trick short. So every trick
+you win is worth one point to you, whatever your target.
 {ending}
 
-Card codes are rank + suit: AS = ace of spades, TH = ten of hearts, 9C = nine of clubs. Suits: S, H, D, C."""
+Card codes are rank + suit: AS = ace of spades, 10H = ten of hearts, 9C = nine of clubs.
+Suits: S = spades, H = hearts, D = diamonds, C = clubs."""

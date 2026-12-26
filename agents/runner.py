@@ -17,7 +17,7 @@ from typing import Any, Protocol
 from agents.adapters.openai_compat import ModelReply
 from agents.config import AgentConfig
 from agents.prompts import history_for, retry_prompt, system_prompt, turn_prompt, uses_scratchpad
-from agents.turns import parse_turn, turn_schema, turn_seed
+from agents.turns import display_space, parse_turn, turn_schema, turn_seed
 from bots.heuristic import HeuristicBot
 from client.client import GameClient, IllegalMove
 from engine.core import Action, action_space_from_dict
@@ -75,13 +75,14 @@ class SeatRunner:
             await self._pad(started)
 
     async def take_turn(self, view: dict[str, Any]) -> None:
-        space_dict = view["action_space"]
-        space = action_space_from_dict(space_dict)
-        schema = turn_schema(space, self.config.turn_schema, with_scratchpad=uses_scratchpad(self.config))
+        space = action_space_from_dict(view["action_space"])
+        shown = display_space(space)  # what the model sees and is constrained to; replies are parsed against `space`
+        schema = turn_schema(shown, self.config.turn_schema, with_scratchpad=uses_scratchpad(self.config))
         state_text = self.game.render(view, history_for(self.config))
+        facts = self.game.facts(view) if self.config.turn_facts else []
         base = [
             {"role": "system", "content": self.system},
-            {"role": "user", "content": turn_prompt(state_text, self.scratchpad, space_dict, self.config)},
+            {"role": "user", "content": turn_prompt(state_text, facts, self.scratchpad, shown.to_dict(), self.config)},
         ]
         key = f"{self.seat}:{view['seq']}"
         error: str | None = None
@@ -137,6 +138,7 @@ class SeatRunner:
             "conditions": {
                 "memory_mode": c.memory_mode,
                 "turn_schema": c.turn_schema,
+                "turn_facts": c.turn_facts,
                 "thinking": c.enable_thinking,
                 "structured_output": c.structured_output,
             },

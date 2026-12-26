@@ -14,7 +14,7 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from engine.core.actions import Action, ActionSpace, ChooseK, ChooseOne
-from engine.core.cards import SUIT_NAMES, SUIT_SYMBOLS, SUITS, rank_value, shuffled_deck, sort_cards, suit_of
+from engine.core.cards import SUIT_NAMES, SUIT_SYMBOLS, SUITS, display_code, rank_value, shuffled_deck, sort_cards, suit_of
 from engine.core.cards import pretty as pretty_card  # `render` has a parameter named `pretty`
 from engine.core.events import NOBODY, Draft, Event, only
 from engine.core.game import Status
@@ -244,7 +244,7 @@ class SergeantMajor:
         if trumps:
             pool, why = trumps, "highest trump"
         else:
-            pool, why = [play for play in trick if suit_of(play[1]) == led], f"highest {SUIT_NAMES[led]}, the suit led"
+            pool, why = [play for play in trick if suit_of(play[1]) == led], f"highest card of the suit led ({SUIT_NAMES[led]})"
         winner, card = max(pool, key=lambda play: rank_value(play[1], ace_high))
         payload = {
             "trick": state.trick_no + 1,
@@ -438,7 +438,7 @@ class SergeantMajor:
 
     def render(self, view: dict[str, Any], history: str = "full", pretty: bool = False) -> str:
         seat = view["seat"]
-        show = pretty_card if pretty else str
+        show = pretty_card if pretty else display_code
 
         def who(s: int) -> str:
             return "you" if s == seat else f"seat {s}"
@@ -498,9 +498,72 @@ class SergeantMajor:
             lines.append(f"Game over ({result['reason']}). Winner: {', '.join(who(s) for s in result['winners'])}.")
         return "\n".join(lines)
 
+    def facts(self, view: dict[str, Any]) -> list[str]:
+        """Plain facts for the decision at hand, derived only from this seat's view (nothing hidden). A human sees
+        them at a glance on the table; spelling them out spares models simple misreadings."""
+        space = view.get("action_space")
+        if not space or view.get("game_over"):
+            return []
+        seat, hand, trump = view["seat"], view["my_hand"], view["trump"]
+        ace_high = (view.get("config") or {}).get("ace", "high") == "high"
+
+        def rank(card: str) -> int:
+            return rank_value(card, ace_high)
+
+        def who(s: int) -> str:
+            return "you" if s == seat else f"seat {s}"
+
+        lengths = ", ".join(f"{SUIT_NAMES[s]} {sum(1 for c in hand if suit_of(c) == s)}" for s in SUITS)
+        facts = []
+        if space["kind"] in ("trump", "discard", "give"):
+            facts.append(f"Your cards per suit: {lengths}.")
+        if space["kind"] == "give":
+            facts.append("For each card you give, the receiver must give back their highest card of that suit; if your "
+                         "card is higher than every card they hold in that suit, the same card comes straight back.")
+        if space["kind"] == "discard":
+            facts.append(f"Trumps are {SUIT_NAMES[trump]}. The four kitty cards join your hand after you discard."
+                         if (view.get("config") or {}).get("kitty_order", "discard_first") == "discard_first"
+                         else f"Trumps are {SUIT_NAMES[trump]}.")
+        if space["kind"] != "play":
+            return facts
+
+        target, won = view["targets"][seat], view["tricks_won"][seat]
+        left = TRICKS_PER_HAND - len(view["tricks"])
+        facts.append(f"You have won {won} trick(s) of your target {target}; {left} trick(s) are left in this hand, "
+                     f"including this one. Every trick you win is worth one point to you.")
+        holding = sum(1 for c in hand if suit_of(c) == trump)
+        facts.append(f"Trumps are {SUIT_NAMES[trump]}; you hold {holding} trump card(s).")
+        trick = view["current_trick"]
+        if not trick:
+            facts.append("You lead this trick: you may play any card, and the others must follow your suit if they can.")
+            return facts
+        led = suit_of(trick[0]["card"])
+        trumped = [p for p in trick if suit_of(p["card"]) == trump]
+        best = max(trumped or [p for p in trick if suit_of(p["card"]) == led], key=lambda p: rank(p["card"]))
+        why = "the highest trump played" if trumped else "the highest card of the suit led; no trump played"
+        facts.append(f"Suit led: {SUIT_NAMES[led]}. Winning so far: {who(best['seat'])} with "
+                     f"{display_code(best['card'])} ({why}).")
+        last = len(trick) == 2
+        facts.append("You play last in this trick." if last else f"{who(left_of(seat)).capitalize()} plays after you.")
+
+        def beats(card: str) -> bool:
+            if suit_of(card) == suit_of(best["card"]):
+                return rank(card) > rank(best["card"])
+            return suit_of(card) == trump
+
+        winners = [display_code(c) for c in space["options"] if beats(c)]
+        losers = [display_code(c) for c in space["options"] if not beats(c)]
+        if winners:
+            later = "" if last else " (the player after you could still beat it)"
+            facts.append(f"Your legal cards that would beat {display_code(best['card'])}: {', '.join(winners)}{later}. "
+                         f"Cards that would not: {', '.join(losers) or 'none'}.")
+        else:
+            facts.append(f"None of your legal cards can beat {display_code(best['card'])}.")
+        return facts
+
     def describe(self, event: Event, viewer: int | None = None, pretty: bool = True) -> str:
         p, kind = event.payload, event.type
-        show = pretty_card if pretty else str
+        show = pretty_card if pretty else display_code
 
         def who(seat: int) -> str:
             return "You" if seat == viewer else f"Seat {seat}"

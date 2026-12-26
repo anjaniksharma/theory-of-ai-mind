@@ -51,6 +51,12 @@ def sort_cards(cards: Iterable[str], ace_high: bool = True) -> list[str]:
     return sorted(cards, key=lambda c: (SUITS.index(suit_of(c)), -rank_value(c, ace_high)))
 
 
+def display_code(card: str) -> str:
+    """The code shown to models: tens as "10C" rather than "TC", which small models misread as a nine.
+    `parse_card` maps it back."""
+    return "10" + card[1] if len(card) == 2 and card[0] == "T" and card[1] in SUITS else card
+
+
 def pretty(card: str) -> str:
     rank = "10" if card[0] == "T" else card[0]
     return rank + SUIT_SYMBOLS[suit_of(card)]

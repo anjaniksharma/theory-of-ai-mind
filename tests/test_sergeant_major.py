@@ -265,3 +265,30 @@ def test_heuristic_bot_beats_random_play():
         heuristic_total += scores[seat]
         random_total += sum(scores) - scores[seat]
     assert heuristic_total / 30 > random_total / 60 + 2
+
+
+def test_facts_spell_out_the_trick_for_the_seat_to_play():
+    seat2 = HEARTS + ["2C", "3C", "4C"]
+    hands, kitty = build_deal({1: ["AS"], 0: ["KS", "TS"], 2: seat2})
+    game = stacked({1: (hands, kitty)})
+    session = GameSession(game, {}, seed=1)
+    session.act(0, Action("trump", "H"))
+    assert any("Your cards per suit" in f for f in game.facts(session.view(0)))
+    session.act(0, Action("discard", tuple(c for c in session.state.hands[0] if c[1] == "D")[:4]))
+    assert any("You lead this trick" in f for f in game.facts(session.view(1)))
+    session.act(1, Action("play", "AS"))
+    facts = game.facts(session.view(2))  # void in spades, holds every heart (trumps)
+    assert "Suit led: spades. Winning so far: seat 1 with AS (the highest card of the suit led; no trump played)." in facts
+    assert any(f.startswith("Your legal cards that would beat AS: AH") for f in facts)
+    session.act(2, Action("play", "2H"))
+    facts = game.facts(session.view(0))
+    assert "You play last in this trick." in facts
+    assert "None of your legal cards can beat 2H." in facts
+    assert not game.facts(session.view(1))  # not this seat's turn: nothing to say
+    assert "10S" in game.render(session.view(0)) and "TS" not in game.render(session.view(0))
+
+
+def test_rules_text_states_rank_order_and_card_codes():
+    text = SergeantMajor().rules_text({})
+    assert "A K Q J 10 9 8 7 6 5 4 3 2" in text and "10H = ten of hearts" in text and "any trump beats" in text
+    assert "K Q J 10 9 8 7 6 5 4 3 2 A" in SergeantMajor().rules_text({"ace": "low"})

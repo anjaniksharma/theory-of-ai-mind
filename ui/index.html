@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sergeant Major</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%E2%99%A0%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="title"><span class="brand">Sergeant Major</span><span id="hand-label"></span></div>
+    <div id="trump-badge" class="badge"></div>
+    <div id="scores" class="scores" aria-label="Scores"></div>
+    <span id="connection" class="connection" role="status">Live</span>
+    <button id="rules-button" class="ghost" type="button">Rules</button>
+  </header>
+
+  <main class="layout">
+    <div class="play-area">
+      <section class="table" aria-label="Table">
+        <div class="seat seat-left" id="seat-left"></div>
+        <div class="trick" id="trick" aria-live="polite"></div>
+        <div class="seat seat-right" id="seat-right"></div>
+        <div class="prompt" id="prompt" aria-live="polite"></div>
+        <div class="game-over" id="game-over" hidden></div>
+      </section>
+
+      <section class="me" aria-label="Your hand">
+        <div class="me-info" id="me-info"></div>
+        <div class="hand" id="hand"></div>
+        <div class="actions" id="actions"></div>
+      </section>
+    </div>
+
+    <aside class="side">
+      <section class="panel">
+        <h2 id="hand-panel-title">This hand</h2>
+        <div id="private"></div>
+        <ol id="tricks" class="tricks"></ol>
+      </section>
+      <section class="panel">
+        <h2>Game log</h2>
+        <ol id="log" class="log"></ol>
+      </section>
+      <section class="panel">
+        <h2>Previous hands</h2>
+        <div id="past"></div>
+      </section>
+    </aside>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <dialog id="rules-dialog">
+    <pre id="rules-text">Loading…</pre>
+    <form method="dialog"><button type="submit">Close</button></form>
+  </dialog>
+
+  <dialog id="connect-dialog">
+    <form id="connect-form" method="dialog">
+      <h2>Join a game</h2>
+      <p>Open the link printed by <code>cardlab match</code>, or paste it here, or paste the contents of
+        <code>data/human.env</code>.</p>
+      <textarea id="connect-text" rows="4" placeholder="CARDCLI_GAME=sm_…&#10;CARDCLI_TOKEN=…"></textarea>
+      <p id="connect-error" class="error"></p>
+      <button class="primary" type="submit">Join</button>
+    </form>
+  </dialog>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

@@ -58,6 +58,10 @@ class Game(Protocol):
     def describe(self, event: Event, viewer: int | None = None, pretty: bool = True) -> str:
         """One human-readable line for an event, phrased for `viewer` (None = omniscient); codes if not `pretty`."""
 
+    def facts(self, view: dict[str, Any]) -> list[str]:
+        """Plain facts about the seat's current decision, derived only from its view (who is winning the trick,
+        which legal cards would beat it, ...). Used in agent prompts when TURN_FACTS is on."""
+
     def render(self, view: dict[str, Any], history: str = "full", pretty: bool = False) -> str:
         """A seat view as text, for humans and prompts. history: "full" (everything the view holds) or "recent"
         (the current situation plus the last completed trick). pretty: card glyphs instead of codes."""

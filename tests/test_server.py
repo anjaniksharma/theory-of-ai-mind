@@ -132,3 +132,16 @@ def test_games_survive_a_server_restart(tmp_path):
     restarted = create_app(tmp_path, admin_token=ADMIN)
     after = [e.to_dict() for e in restarted.state.store.games[created["game_id"]].session.events]
     assert after == before
+
+
+def test_play_screen_is_served(tmp_path):
+    async def go():
+        app, transport = board(tmp_path)
+        async with httpx.AsyncClient(transport=transport, base_url=URL) as http:
+            home = await http.get("/")
+            assert home.status_code == 307 and home.headers["location"] == "/play/"
+            page = await http.get("/play/")
+            assert page.status_code == 200 and "Sergeant Major" in page.text
+            assert (await http.get("/play/app.js")).status_code == 200
+
+    asyncio.run(go())

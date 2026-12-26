@@ -3,12 +3,14 @@ what comes back. Game-agnostic: everything game-specific arrives through the act
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 import re
 from typing import Any
 
 from engine.core import Action, ActionSpace
+from engine.core.cards import display_code
 
 _LOCATION_MAP = {"type": "object", "additionalProperties": {"type": "object", "additionalProperties": {"type": "number"}}}
 _THINK = re.compile(r"<think>(.*?)</think>", re.DOTALL)
@@ -25,6 +27,14 @@ def without_unsupported(schema: Any) -> Any:
     if isinstance(schema, list):
         return [without_unsupported(v) for v in schema]
     return schema
+
+
+def display_space(space: ActionSpace) -> ActionSpace:
+    """The action space as the model sees it: card options in prompt notation (tens as "10C"). Replies are parsed
+    against the original space, whose `coerce` maps them back."""
+    if not hasattr(space, "options"):
+        return space
+    return dataclasses.replace(space, options=tuple(display_code(o) for o in space.options))
 
 
 def turn_schema(space: ActionSpace, level: str, with_scratchpad: bool = True) -> dict[str, Any]:

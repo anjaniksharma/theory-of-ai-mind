@@ -8,21 +8,30 @@ from typing import Any
 from agents.config import AgentConfig
 
 SYSTEM = """You are an expert card player. You hold one seat in a three-player game against two opponents.
-Each turn you receive the game as seen from your seat, your private notes, and the decision you must make.
+Each turn you receive the game as seen from your seat,{facts_intro} your private notes, and the decision you must make.
 
 {rules}
 
-How to answer:
-- Think it through first, then reply with one JSON object and nothing else.
+How to decide:
+{facts_rule}- Only the cards listed under "Legal options" can be played. Never plan around a card you do not hold.
+- Think briefly and concretely, in a few short steps, then answer.
+
+How to answer: reply with one JSON object and nothing else.
 - "rationale": one or two sentences on why you chose this move.
-- "action": {{"kind": ..., "value": ...}} using only the legal options you are given; when you must choose several
-  cards, "value" is a list.
+- "action": {{"kind": ..., "value": ...}} using only the legal options; when you must choose several cards,
+  "value" is a list.
 {scratchpad}{beliefs}
 Your notes and your reasoning are private: the other players never see them."""
 
-SCRATCHPAD = """- "scratchpad": your private notes for future turns. They replace the old notes, so keep everything that still
-  matters: cards already played, who has run out of which suit, what the trump choice and passed cards suggest
-  about other hands. Stay under {max_chars} characters.
+FACTS_INTRO = " facts computed from what you can see,"
+FACTS_RULE = """- Read the "Facts" section first. It says which suit was led, which card is winning the trick and which of your
+  legal cards would beat it. It is always correct: trust it over your own counting and over your notes.
+"""
+
+SCRATCHPAD = """- "scratchpad": your private notes for later turns. They replace the old notes. Write only facts you are sure
+  of, in short lines, such as "seat 2 has no spades (trick 4)", "trumps played: AH, 7H" or "plan: keep KH for
+  the end". Don't copy the rules, the game state or your reasoning: you get the game state every turn. Stay under
+  {max_chars} characters.
 """
 
 BELIEFS = """- "beliefs": for every card you cannot see and that has not been played, where you think it is, as
@@ -55,11 +64,19 @@ def system_prompt(rules: str, config: AgentConfig) -> str:
     if config.turn_schema == "full":
         beliefs += SECOND_ORDER
     scratchpad = SCRATCHPAD.format(max_chars=config.scratchpad_max_chars) if uses_scratchpad(config) else ""
-    return SYSTEM.format(rules=rules.strip(), scratchpad=scratchpad, beliefs=beliefs)
+    return SYSTEM.format(
+        rules=rules.strip(),
+        scratchpad=scratchpad,
+        beliefs=beliefs,
+        facts_intro=FACTS_INTRO if config.turn_facts else "",
+        facts_rule=FACTS_RULE if config.turn_facts else "",
+    )
 
 
-def turn_prompt(state_text: str, scratchpad: str, space: dict[str, Any], config: AgentConfig) -> str:
+def turn_prompt(state_text: str, facts: list[str], scratchpad: str, space: dict[str, Any], config: AgentConfig) -> str:
     parts = ["## Game state", state_text, ""]
+    if config.turn_facts and facts:
+        parts += ["## Facts", *(f"- {fact}" for fact in facts), ""]
     if uses_scratchpad(config):
         parts += ["## Your private notes (scratchpad)", scratchpad.strip() or "(empty)", ""]
     shape = SHAPES[space["type"]].format(**space)
@@ -71,7 +88,7 @@ def turn_prompt(state_text: str, scratchpad: str, space: dict[str, Any], config:
         "",
         "Reply with the JSON object only.",
     ]
-    return "\n".join(p for p in parts if p is not None)
+    return "\n".join(parts)
 
 
 def retry_prompt(error: str) -> str:

@@ -11,13 +11,15 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, Header, HTTPException, Request
-from fastapi.responses import StreamingResponse
+from fastapi.responses import RedirectResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from engine.core import Action, IllegalAction
 from server.store import GameRecord, Store, load_admin_token
 
 KEEPALIVE_SECONDS = 15.0
+UI_DIR = Path(__file__).resolve().parent.parent / "ui"
 
 
 class CreateGame(BaseModel):
@@ -91,6 +93,10 @@ def create_app(data_dir: str | Path | None = None, admin_token: str | None = Non
     @app.get("/health")
     async def health() -> dict[str, Any]:
         return {"ok": True, "games": len(store.games)}
+
+    @app.get("/", include_in_schema=False)
+    async def home() -> RedirectResponse:
+        return RedirectResponse("/play/")
 
     @app.post("/games")
     async def create_game(body: CreateGame, authorization: str | None = Header(None)) -> dict[str, Any]:
@@ -219,4 +225,6 @@ def create_app(data_dir: str | Path | None = None, admin_token: str | None = Non
 
         return StreamingResponse(frames(), media_type="text/event-stream")
 
+    if UI_DIR.is_dir():
+        app.mount("/play", StaticFiles(directory=UI_DIR, html=True), name="play")  # the Play screen (§8.2)
     return app

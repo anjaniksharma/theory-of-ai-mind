@@ -9,7 +9,7 @@ from agents.adapters.openai_compat import ModelReply
 from agents.config import AgentConfig
 from agents.match import play_match, seats_for_game, summarize
 from agents.prompts import system_prompt, turn_prompt
-from agents.turns import parse_turn, split_reasoning, turn_schema
+from agents.turns import display_space, parse_turn, split_reasoning, turn_schema
 from engine.core import ChooseK, ChooseOne
 from server.app import create_app
 
@@ -124,13 +124,26 @@ def test_reasoning_left_in_content_is_split_out():
 def test_prompts_keep_the_system_prompt_seat_independent():
     config = AgentConfig()
     system = system_prompt("RULES TEXT", config)
-    assert "RULES TEXT" in system and "seat 1" not in system and '"scratchpad"' in system
+    assert "RULES TEXT" in system and "seat 1" not in system and '"scratchpad"' in system and "Facts" in system
     space = ChooseK("give", ("2C", "7D", "AS"), 2, note="give 2 unwanted card(s) to seat 1").to_dict()
-    prompt = turn_prompt("STATE", "my notes", space, config)
+    prompt = turn_prompt("STATE", ["You lead this trick."], "my notes", space, config)
     assert "my notes" in prompt and "exactly 2 different options" in prompt and "2C, 7D, AS" in prompt
+    assert "## Facts\n- You lead this trick." in prompt
     full_history = AgentConfig(memory_mode="full_history")
-    assert "scratchpad" not in turn_prompt("STATE", "my notes", space, full_history)
+    assert "scratchpad" not in turn_prompt("STATE", [], "my notes", space, full_history)
     assert '"scratchpad"' not in system_prompt("RULES", full_history)
+    no_facts = AgentConfig(turn_facts=False)
+    assert "Facts" not in system_prompt("RULES", no_facts)
+    assert "## Facts" not in turn_prompt("STATE", ["You lead this trick."], "", space, no_facts)
+
+
+def test_tens_are_shown_as_10_and_mapped_back():
+    space = ChooseOne("play", ("TC", "9C"))
+    shown = display_space(space)
+    assert shown.options == ("10C", "9C")
+    assert turn_schema(shown, "minimal")["properties"]["action"]["properties"]["value"]["enum"] == ["10C", "9C"]
+    _, action, error = parse_turn('{"action": {"kind": "play", "value": "10C"}}', space)
+    assert error is None and action.value == "TC"
 
 
 def test_agent_config_from_environment():

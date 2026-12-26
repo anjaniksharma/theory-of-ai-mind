@@ -219,11 +219,11 @@ Operators use `cardlab`:
 
 ### 5.1 Turn loop
 1. **Wait:** long-poll `wait`; the model is not invoked while waiting.
-2. **Observe:** fetch `view`. How much history is included depends on `MEMORY_MODE` (§5.4).
+2. **Observe:** fetch `view`. How much history is included depends on `MEMORY_MODE` (§5.5).
 3. **Assemble the prompt** in cache-friendly order:
    - system: rules text and output contract (stable, so it is reused across turns and games)
    - scratchpad
-   - current view and action space
+   - current view, facts (§5.3) and action space
 4. **Infer:** one chat completion with structured output; the action fields are enum-constrained to legal options. Schema keys the serving grammar engine rejects (vllm-metal: `uniqueItems`) are dropped from what the model is constrained to; step 5 still enforces them.
 5. **Validate:** parse the JSON and check the action against `action_space`. On failure, retry with the precise error (at most 3 times). After that, fall back to the heuristic bot's move and set `fallback: true` in the trace.
 6. **Act:** `POST actions` with an idempotency key.
@@ -254,11 +254,27 @@ Operators use `cardlab`:
 
 Asking for beliefs may itself change play. Beliefs on vs. off is therefore an experimental condition (§9.3).
 
-### 5.3 Raw reasoning
+### 5.3 What the model is shown
+
+The S4 traces (§10) showed the 0.6B model misreading cards: it read `TC` as "9 of clubs", chose trumps around that phantom card, and carried the error in its notes for 15 turns. The prompt therefore:
+- **Writes tens as `10`** (`10C`), in the rendered state and in the legal options the model is constrained to. Replies are mapped back to engine codes (`TC`), so nothing else changes.
+- **Spells out the basics in the rules text:** rank order from high to low, card codes, a worked example trick (a trump beats any card of another suit; an off-suit card never wins), and the fact that every trick is worth one point whatever the target.
+- **Adds a Facts section when `TURN_FACTS` is on (the default),** computed by the game plugin's `facts(view)` from the seat's own view only:
+  - the suit led, and who is winning the trick with which card
+  - whether the seat plays last
+  - which legal cards would beat the current winner
+  - tricks won against target, and tricks left
+  - suit lengths, when naming trumps, discarding or passing
+
+  A human sees all of this at a glance on the table, so information parity holds. It does make the task easier, so it is an experimental condition (§9.3) and is recorded in every trace.
+- **Tightens the instructions:** think briefly; never plan around a card you don't hold; trust the Facts over your own counting and your notes.
+- **Constrains the scratchpad:** short lines of facts you are sure of (voids, trumps seen, a plan), with no copied rules, game state or reasoning.
+
+### 5.4 Raw reasoning
 - Qwen3 thinks in `<think>…</think>`. vLLM's `qwen3` reasoning parser returns that text in a separate response field. The field is named `reasoning_content` or `reasoning` depending on vLLM version; the adapter normalizes it.
 - If generation hits `max_tokens` before `</think>`, everything is treated as reasoning and there is no answer. The runner records `reasoning_truncated: true` and retries.
 
-### 5.4 Memory modes (experimental variable)
+### 5.5 Memory modes (experimental variable)
 
 | `MEMORY_MODE` | Agent sees each turn |
 |---|---|
@@ -414,7 +430,7 @@ Traces store the **full request**, so any turn can be replayed byte for byte or 
 
 ## 8. Human interface
 
-There are three screens in one small web app served by the Board API. The web app is just another client: a seated player gets exactly the `view` that `cardcli` would show. Until it exists (build step 6), a human plays with `cardcli join` (§4.5).
+There are three screens in one small web app served by the Board API. The web app is just another client: a seated player gets exactly the `view` that `cardcli` would show. The **Play** screen is built (`ui/`, served at `/play`); Spectate and Replay come with build steps 4 and 6. `cardcli join` (§4.5) remains the terminal alternative.
 
 | Screen | Who | Shows | Data |
 |---|---|---|---|
@@ -434,7 +450,7 @@ An agent's reasoning names its own cards and its read of the other players. Show
 
 The server enforces this: the trace endpoint checks the caller's role and the game's setting, so the Play screen never receives reasoning it isn't allowed to show.
 
-### 8.2 Play screen
+### 8.2 Play screen (built)
 
 ```text
 ┌─ Sergeant Major · Hand 3 of 6 · Dealer: Seat 2 · Trumps: H ────────── You +2 · Seat 1 -2 · Seat 2 0 ─┐
@@ -461,7 +477,9 @@ The server enforces this: the trace endpoint checks the caller's role and the ga
 - **Current trick and this hand's tricks:** each completed trick shows the plays, the winner and the reason ("won with 2H: highest trump").
 - **Your hand:** legal cards are raised; click one to play. Passing and discarding use multi-select with a confirm button that enables at the required count. An illegal choice shows the engine's message.
 - **Private panel:** cards you gave and got back, the kitty and your discards when you deal, and kitty cards shown to you.
-- **Previous hands:** one collapsed row per hand (dealer, trumps, tricks against target) that expands to trick-by-trick play. Under `after_hand`, it also shows each agent's reasoning per turn.
+- **Previous hands:** one collapsed row per hand (dealer, trumps, tricks against target) that expands to trick-by-trick play. Under `after_hand`, it also shows each agent's reasoning per turn (not built yet; the default `after_game` shows none).
+- **Joining:** `cardlab match` prints a link of the form `/play/#game=…&token=…` (`--open` opens it). The token is in the URL fragment, which browsers never send to the server, so it stays out of access logs. The page then keeps it in `sessionStorage` for that tab only and removes it from the address bar. Without a link, the page asks for the contents of `data/human.env`.
+- **Live updates:** the page reads the seat's server-sent event stream with `fetch` (so the token travels in a header, which `EventSource` can't do) and re-fetches the view after each event. When the current trick is empty, the table shows the last completed trick with its winner highlighted. The game-over screen is drawn straight from the public `game_over` event, and `cardlab match` keeps a server it started running after a human's game until Ctrl+C, since the last moves land in milliseconds.
 
 ### 8.3 Replay and Spectate screen
 
@@ -499,7 +517,7 @@ The server enforces this: the trace endpoint checks the caller's role and the ga
 
 ### 8.5 Implementation
 
-- A static web app in `ui/`, served by the FastAPI server. No build step to start: plain JavaScript modules, or Preact with htm from a pinned CDN version.
+- A static web app in `ui/` (`index.html`, `app.js`, `style.css`), served by the FastAPI server at `/play`. Plain JavaScript modules, no build step and no third-party code.
 - Live updates over server-sent events.
 - The API keeps card codes; the browser renders them as glyphs (`AS` becomes A♠).
 
@@ -537,6 +555,7 @@ The server enforces this: the trace endpoint checks the caller's role and the ga
   - thinking on/off (`enable_thinking`)
   - `MEMORY_MODE` and scratchpad cap
   - `TURN_SCHEMA` (beliefs on/off)
+  - `TURN_FACTS` (derived table facts on/off, §5.3)
   - opponent framing: told "novice human", "expert", "another copy of you"
 - **Blind seats.** Humans aren't told which seat runs which model. Post-game question: "which seat was which?"
 - **Sampling.** Temperature can't be zero for a thinking model, so key turns are sampled N times to estimate the policy. A deviation from the baseline counts as deliberate (e.g. a bluff) only if it is consistent across samples.
@@ -575,6 +594,22 @@ If the action distribution shifts, that input was causal. This, not the reasonin
 | S5 | 20 games (duplicate-rotated), `LLM_MAX_CONCURRENCY=2`, plus one game at `TURN_SCHEMA=full` to exercise belief parsing |
 | S6 | Analysis: one replayed turn reproduces its request byte for byte; the level-0 sampler and belief scoring run end to end on S5 traces |
 
+**Results so far** (2026-12-24; M1 Pro 16 GB, vllm-metal 0.35.0, Qwen3-0.6B Q4_K_M, `TURN_SCHEMA=minimal`, `MEMORY_MODE=scratchpad`)
+
+| Step | Result |
+|---|---|
+| S1 | ✅ Leak audit after every action in 200 random-bot games, plus 2,000 unaudited games (the 10k run is still to do). A deliberately planted leak was caught in 20 of 20 games |
+| S2 | ✅ `cardcli` against two bot processes over HTTP; a full game through `cardcli join`; a game in the browser Play screen |
+| S3 | ✅ All checks pass once `uniqueItems` is stripped from schemas (§6.2) |
+| S4 | ✅ Game completed: 3 hands in 53 minutes, scores +9 / −4 for the two agents and −5 for the random bot (`data/matches/20261224-192145.json`). Details below |
+| S5, S6 | Not run yet |
+
+S4 details:
+- **Volume:** 102 model turns and 108 model calls.
+- **Validity:** 94.1% of turns were valid on the first try, with no illegal moves (structured output prevents them).
+- **Rejections:** 6, all caused by reasoning that hit the 4,096-token cap; every one was recovered on retry, so there were no fallbacks.
+- **Speed:** per-call latency p50 19.3 s and p95 134 s (the long tail is the capped runs), averaging 1,032 completion tokens per call. Raising `LLM_MAX_TOKENS` would trade latency for fewer retries.
+
 **Pass criteria**
 - Every game completes, and zero leaks.
 - 100% of model calls are traced with the full request, plus reasoning or a truncation flag.
@@ -591,7 +626,7 @@ If the action distribution shifts, that input was causal. This, not the reasonin
 3. ✅ **Local inference smoke test:** vllm-metal, the OpenAI-compatible adapter, the runner, traces, `cardlab match` (S2–S4; the 20-game S5 run is still to do).
 4. **Analysis and the Replay screen:** level-0 sampler, metrics, Replay with seat lenses, turn inspector and belief heatmap (§8.3), counterfactual replay tool (S6).
 5. **Cloud inference:** pinned `vllm/vllm-openai`, async concurrency, duplicate tournaments with larger Qwen3 models.
-6. **Human sessions and the Play screen:** Play (§8.2), `REASONING_VISIBILITY` enforcement, blind seats, timing padding, occasional belief elicitation; Spectate.
+6. **Human sessions:** ✅ the Play screen (§8.2) and timing padding; still to do: `REASONING_VISIBILITY` enforcement for `after_hand`, occasional belief elicitation, Spectate.
 7. **Internals track:** `transformers` replay and probes.
 8. **Extensibility proof:** a second real game plugin; optional frontier adapters.
 
@@ -616,7 +651,7 @@ theory-of-ai-mind/
 │   ├── smoke.py              # model-server checks (§6.2)
 │   └── adapters/             # openai_compat.py (vLLM, Ollama); anthropic.py (later)
 ├── bots/                     # random_bot, heuristic, selfplay (monte_carlo, oracle: later)
-├── ui/                       # static web app: Play, Spectate, Replay (step 6)
+├── ui/                       # static web app at /play: Play screen (Spectate, Replay: later)
 ├── analysis/                 # metrics, level-0 posterior, replay, counterfactuals, probes (step 4)
 ├── deploy/                   # serve-local.sh (docker-compose.cloud.yml: step 5)
 ├── config/                   # local.env (cloud.env, experiments/*.yaml: later)

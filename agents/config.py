@@ -27,6 +27,7 @@ ENV_NAMES = {
     "top_logprobs": "LLM_TOP_LOGPROBS",
     "request_timeout": "LLM_REQUEST_TIMEOUT",
     "turn_schema": "TURN_SCHEMA",
+    "turn_facts": "TURN_FACTS",
     "memory_mode": "MEMORY_MODE",
     "scratchpad_max_chars": "SCRATCHPAD_MAX_CHARS",
     "max_attempts": "MAX_ATTEMPTS",
@@ -52,6 +53,7 @@ class AgentConfig:
     top_logprobs: int = 5
     request_timeout: float = 300.0
     turn_schema: str = "minimal"
+    turn_facts: bool = True  # facts derived from the seat's own view (who is winning the trick, ...); a condition
     memory_mode: str = "scratchpad"
     scratchpad_max_chars: int = 2000
     max_attempts: int = 3

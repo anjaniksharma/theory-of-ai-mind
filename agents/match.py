@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import json
 import statistics
+import webbrowser
 from collections.abc import Callable, Sequence
 from dataclasses import replace
 from pathlib import Path
@@ -49,6 +50,7 @@ async def play_match(
     transport: httpx.AsyncBaseTransport | None = None,
     model_factory: Callable[[AgentConfig], Any] = OpenAICompatAdapter,
     log: Callable[[str], None] = print,
+    open_browser: bool = False,
 ) -> list[dict[str, Any]]:
     for label in seats:
         if label not in ("human", "llm", *BOTS):
@@ -70,7 +72,7 @@ async def play_match(
             for seat in created["seats"]:
                 label = seat["label"]
                 if label == "human":
-                    _announce_human(base_url, game_id, seat, data_dir, log)
+                    _announce_human(base_url, game_id, seat, data_dir, log, open_browser)
                     continue
                 client = GameClient(base_url, seat["token"], game_id, transport=transport)
                 clients.append(client)
@@ -105,12 +107,17 @@ async def _wait_until_over(admin_view: GameClient) -> None:
         await admin_view.close()
 
 
-def _announce_human(base_url: str, game_id: str, seat: dict[str, Any], data_dir: Path, log: Callable) -> None:
+def _announce_human(base_url: str, game_id: str, seat: dict[str, Any], data_dir: Path, log: Callable,
+                    open_browser: bool = False) -> None:
     env = data_dir / "human.env"
     env.write_text(f"CARDCLI_URL={base_url}\nCARDCLI_GAME={game_id}\nCARDCLI_TOKEN={seat['token']}\n")
     env.chmod(0o600)
-    log(f"game {game_id}: you are seat {seat['seat']}. In another terminal run:\n"
-        f"    uv run cardcli join --env-file {env}")
+    # The token goes in the fragment: browsers never send it to the server, so it stays out of access logs.
+    link = f"{base_url}/play/#game={game_id}&token={seat['token']}"
+    log(f"game {game_id}: you are seat {seat['seat']}. Play in your browser:\n    {link}\n"
+        f"  or in another terminal:\n    uv run cardcli join --env-file {env}")
+    if open_browser:
+        webbrowser.open(link)
 
 
 def summarize(results: list[dict[str, Any]], trace_dir: Path) -> dict[str, Any]:

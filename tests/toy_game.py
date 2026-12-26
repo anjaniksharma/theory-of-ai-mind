@@ -126,5 +126,8 @@ class PassAndPlay:
     def describe(self, event: Event, viewer: int | None = None, pretty: bool = True) -> str:
         return event.type
 
+    def facts(self, view: dict[str, Any]) -> list[str]:
+        return []
+
     def render(self, view: dict[str, Any], history: str = "full", pretty: bool = False) -> str:
         return f"Round {view['round']}. Your cards: {' '.join(view['my_hand'])}. Points: {view['points']}."
